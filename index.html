@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>快捷令牌</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%232563eb'/><text x='50' y='68' font-size='52' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'>T</text></svg>">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20512%20512%27%3E%3Cdefs%3E%3ClinearGradient%20id%3D%27bg%27%20x1%3D%270%27%20y1%3D%270%27%20x2%3D%271%27%20y2%3D%271%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%233b82f6%27%2F%3E%3Cstop%20offset%3D%271%27%20stop-color%3D%27%232563eb%27%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%27sh%27%20x1%3D%270%27%20y1%3D%270%27%20x2%3D%270%27%20y2%3D%271%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%23eff6ff%27%2F%3E%3Cstop%20offset%3D%271%27%20stop-color%3D%27%23bfdbfe%27%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%27512%27%20height%3D%27512%27%20rx%3D%27112%27%20fill%3D%27url%28%23bg%29%27%2F%3E%3Cpath%20d%3D%27M256%2090C310%2090%20366%20104%20400%20120C406%20123%20410%20129%20410%20136V248C410%20338%20348%20398%20256%20430C164%20398%20102%20338%20102%20248V136C102%20129%20106%20123%20112%20120C146%20104%20202%2090%20256%2090Z%27%20fill%3D%27url%28%23sh%29%27%2F%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27%23ffffff%27%20stroke-width%3D%2713%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M138.5%20224.5H179.5M159%20224.5V282%27%2F%3E%3Ccircle%20cx%3D%27226%27%20cy%3D%27250%27%20r%3D%2725.5%27%2F%3E%3Cpath%20d%3D%27M272.5%20224.5H313.5M293%20224.5V282%27%2F%3E%3Cpath%20d%3D%27M334.5%20218V282M334.5%20224.5H356.5A17%2017%200%200%201%20356.5%20258.5H334.5%27%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
 :root {
@@ -3903,13 +3903,14 @@ function toUtf8BinaryString(str) {
   for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
   return out;
 }
-function getQRColor() {
+// 取当前主题/强调色作为二维码渐变的两端
+function getQRGradient() {
   const cs = getComputedStyle(document.documentElement);
-  const dark = (cs.getPropertyValue('--primary-dark') || '').trim();
-  const primary = (cs.getPropertyValue('--primary') || '').trim();
-  return dark || primary || '#2563eb';
+  const pick = (name, fb) => (cs.getPropertyValue(name) || '').trim() || fb;
+  return [pick('--primary', '#3b82f6'), pick('--primary-dark', '#2563eb')];
 }
-function renderQRTo(container, data, sizePx, darkColor) {
+// 圆点 + 圆环菱形定位角 + 对角渐变
+function renderQRTo(container, data, sizePx) {
   if (!container) return;
   try {
     if (typeof qrcode !== 'function') throw new Error('qrcode library not loaded');
@@ -3919,25 +3920,78 @@ function renderQRTo(container, data, sizePx, darkColor) {
     const count = qr.getModuleCount();
     const margin = 4;
     const total = count + margin * 2;
-    const scale = Math.max(2, Math.ceil((sizePx * 2) / total));
+
+    // 按设备像素比出图，再由 CSS 缩小，保证圆点边缘平滑
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const side = Math.max(96, Math.round(sizePx * dpr));
     const canvas = document.createElement('canvas');
-    canvas.width = total * scale;
-    canvas.height = total * scale;
+    canvas.width = side;
+    canvas.height = side;
+    canvas.style.cssText = 'width:' + sizePx + 'px; height:' + sizePx + 'px; border-radius:12px; background:#fff; display:block;';
+
     const ctx = canvas.getContext('2d');
+    const u = side / total; // 单个模块边长
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = darkColor || getQRColor();
+    ctx.fillRect(0, 0, side, side);
+
+    const cols = getQRGradient();
+    const grad = ctx.createLinearGradient(0, 0, side, side);
+    grad.addColorStop(0, cols[0]);
+    grad.addColorStop(1, cols[1]);
+
+    // 三个定位角占用的 7x7 区域
+    const finders = [[0, 0], [0, count - 7], [count - 7, 0]];
+    const inFinder = (r, c) => finders.some(f => r >= f[0] && r < f[0] + 7 && c >= f[1] && c < f[1] + 7);
+
+    // 数据模块画成圆点
+    ctx.fillStyle = grad;
+    const dotR = u * 0.5;
     for (let r = 0; r < count; r++) {
       for (let c = 0; c < count; c++) {
-        if (qr.isDark(r, c)) ctx.fillRect((c + margin) * scale, (r + margin) * scale, scale, scale);
+        if (!qr.isDark(r, c) || inFinder(r, c)) continue;
+        ctx.beginPath();
+        ctx.arc((c + margin + 0.5) * u, (r + margin + 0.5) * u, dotR, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
-    canvas.style.cssText = 'width:' + sizePx + 'px; height:' + sizePx + 'px; border-radius:8px; background:#fff; image-rendering:pixelated;';
+
+    // 定位角：圆环 + 内嵌菱形
+    ctx.strokeStyle = grad;
+    ctx.fillStyle = grad;
+    const ringR = u * 3;
+    const ringW = u;
+    const dia = u * 1.8;
+    finders.forEach(f => {
+      const cx = (f[1] + margin + 3.5) * u;
+      const cy = (f[0] + margin + 3.5) * u;
+      ctx.lineWidth = ringW;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - dia);
+      ctx.lineTo(cx + dia, cy);
+      ctx.lineTo(cx, cy + dia);
+      ctx.lineTo(cx - dia, cy);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    container._qrData = data;
+    container._qrSize = sizePx;
     container.innerHTML = '';
     container.appendChild(canvas);
   } catch (e) {
     container.innerHTML = '<p style="color:var(--danger); font-size:13px;">二维码生成失败</p>';
   }
+}
+
+// 主题或强调色变化后，重绘当前已生成的二维码
+function refreshVisibleQRs() {
+  ['qrCodeContainer', 'quickQRContainer', 'sharePageQR'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && el._qrData) renderQRTo(el, el._qrData, el._qrSize || 200);
+  });
 }
 
 // ===== 二维码 =====
@@ -4332,6 +4386,7 @@ function applyTheme(theme) {
     t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
   document.documentElement.setAttribute('data-theme', t);
+  refreshVisibleQRs();
 }
 
 function saveAppearance() {
